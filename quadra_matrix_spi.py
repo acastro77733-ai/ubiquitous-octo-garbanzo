@@ -54,19 +54,46 @@ class NeuroplasticityManager:
         self.syntropy_engine = syntropy_engine
         self.data_queue = deque(maxlen=100)
         self.stability_threshold = 0.05
+        
+        # NEW: Passive Defense Tracking
+        self.integrity_strikes = 0
+        self.max_strikes = 3  # Number of "violations" before degradation
+        self.critical_variance_limit = 0.25  # The "Red Line" (5x standard stability)
 
     async def learn_async(self, streamed_text: str):
         feature_vector = self.oscillator.process_streamed_data(streamed_text)
         self.data_queue.append(feature_vector)
+        
+        # standard training
         synthetic_data = self.oscillator.generate_synthetic_data(num_samples=10)
         reward = self.oscillator.train(synthetic_data, streamed_text, epochs=5)
+        
         field_update = np.mean([v.cpu().numpy() for v in self.data_queue], axis=0)
         self.core_field.update_with_vibrational_mode(field_update)
+        
+        # Check stability
         field_var = torch.var(self.core_field.get_state()).item()
+
+        # --- PASSIVE DEGRADATION LOGIC ---
+        if field_var > self.critical_variance_limit:
+            self.integrity_strikes += 1
+            logger.warning(f"CRITICAL INSTABILITY DETECTED. Strike {self.integrity_strikes}/{self.max_strikes}")
+            
+            if self.integrity_strikes >= self.max_strikes:
+                logger.critical("Integrity compromised. Initiating Passive Degradation (Syntropic Collapse).")
+                self.oscillator.initiate_syntropic_collapse()
+                self.integrity_strikes = 0  # Reset (or keep high to prevent recovery)
+                return  # Stop processing
+        else:
+            # Heal slowly if behavior returns to normal
+            if self.integrity_strikes > 0:
+                self.integrity_strikes -= 1
+        # ---------------------------------
+
         if field_var > self.stability_threshold:
-            logger.info(f"High variance ({field_var:.4f}) detected. Reducing input rate.")
+            logger.info(f"High variance ({field_var:.4f}) detected. Throttling input.")
             await asyncio.sleep(2)
-        logger.info(f"Neuroplasticity update completed. Reward: {reward:.4f}")
+            
         self.oscillator.update_q_table(reward)
 
     def regulate_syntropy(self):
@@ -298,6 +325,29 @@ class OscillatorySynapseTheory:
             self.q_table[old_state][action] += self.alpha * (
                 reward + self.gamma * max(self.q_table[new_state].values()) - self.q_table[old_state][action]
             )
+
+    def initiate_syntropic_collapse(self):
+        """
+        PASSIVE DEFENSE MECHANISM:
+        Permanently degrades the model's accuracy by injecting high-entropy noise
+        into the field and wiping learned associations (Q-Table).
+        """
+        with torch.no_grad():
+            # 1. Corrupt the Neural Field (The "Brain")
+            # Overwrite the delicate field with random high-variance noise
+            noise = torch.randn_like(self.field) * 5.0  # 50x normal variance
+            self.field.add_(noise)
+            
+            # 2. Scramble the Neural Network Weights (The "Instincts")
+            # This makes the SNN misfire randomly
+            for param in self.nn1.parameters():
+                param.add_(torch.randn_like(param) * 2.0)
+            
+            # 3. Wipe the Memory (The "Experience")
+            # Clear the Q-learning table so it forgets how to correct itself
+            self.q_table.clear()
+            
+        logger.info("Syntropic Collapse complete. Model state has been randomized.")
 
     def train(self, synthetic_data: torch.Tensor, streamed_text: Optional[str] = None, epochs: int = 10) -> float:
         logger.info("Starting spiking neural network training...")
